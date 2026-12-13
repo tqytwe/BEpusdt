@@ -58,6 +58,7 @@ func start(ctx context.Context, cmd *cli.Command) error {
 				if b, err := os.ReadFile(marker); err == nil && string(b) == "active\n" {
 					model.RefreshC()
 					task.Start(ctx)
+					fmt.Println("ROLLOUT_JOBS_STARTED")
 					return
 				}
 				select {
