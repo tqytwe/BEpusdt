@@ -25,6 +25,34 @@ type AutoTimeAt struct {
 }
 
 func Init(db, dsn string) error {
+	if os.Getenv("ROLLOUT_ACTIVE_FILE") != "" {
+		if dsn != "" || !filepath.IsAbs(db) {
+			return fmt.Errorf("managed releases require existing SQLite database")
+		}
+		if info, statErr := os.Stat(db); statErr != nil || !info.Mode().IsRegular() {
+			return fmt.Errorf("missing payment database")
+		}
+		Db, err = gorm.Open(sqlite.Open("file:"+db+"?mode=rw&_pragma=busy_timeout(8000)&_pragma=synchronous(NORMAL)"), &gorm.Config{})
+		if err != nil {
+			return err
+		}
+		pool, poolErr := Db.DB()
+		if poolErr != nil {
+			return poolErr
+		}
+		pool.SetMaxOpenConns(5)
+		for _, table := range []any{&Order{}, &Conf{}, &NotifyRecord{}, &Rate{}, &Wallet{}} {
+			if !Db.Migrator().HasTable(table) {
+				return fmt.Errorf("incomplete payment schema")
+			}
+		}
+		var count int64
+		if err := Db.Model(&Conf{}).Count(&count).Error; err != nil || count == 0 {
+			return fmt.Errorf("payment configuration missing")
+		}
+		RefreshC()
+		return nil
+	}
 	if dsn != "" {
 		return initPostgres(dsn)
 	}
