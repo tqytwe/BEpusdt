@@ -52,7 +52,24 @@ var Start = &cli.Command{
 
 func start(ctx context.Context, cmd *cli.Command) error {
 	// 开始任务调度
-	task.Start(ctx)
+	if marker := os.Getenv("ROLLOUT_ACTIVE_FILE"); marker != "" {
+		go func() {
+			for {
+				if b, err := os.ReadFile(marker); err == nil && string(b) == "active\n" {
+					model.RefreshC()
+					task.Start(ctx)
+					return
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(250 * time.Millisecond):
+				}
+			}
+		}()
+	} else {
+		task.Start(ctx)
+	}
 
 	// 启动 Web 服务器
 	var listen = cmd.String("listen")
@@ -80,7 +97,9 @@ func start(ctx context.Context, cmd *cli.Command) error {
 		log.Info("web shutdown success.")
 	}()
 
-	notifier.Welcome()
+	if os.Getenv("ROLLOUT_ACTIVE_FILE") == "" {
+		notifier.Welcome()
+	}
 
 	fmt.Println(fmt.Sprintf("日志保存路径：%s", log.GetPath()))
 	fmt.Println(fmt.Sprintf("BEpusdt 启动成功(%s)，当前版本：%s", listen, app.Version))
